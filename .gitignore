@@ -1,0 +1,36 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+env/
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+dist/
+build/
+
+# Local artifacts & databases
+mlruns/
+mlartifacts/
+*.db
+*.sqlite
+*.sqlite3
+reports/*.html
+reports/*.json
+artifacts/
+
+# Data (tracked by DVC, except small sample fixtures)
+/data/raw/*.csv
+/data/processed/*.parquet
+/data/processed/*.csv
+/data/processed/*.json
+!data/sample/
+
+# OS / IDE
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+.env

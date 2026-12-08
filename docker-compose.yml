@@ -1,0 +1,103 @@
+services:
+  mlflow:
+    image: python:3.11-slim
+    container_name: olist-mlflow
+    working_dir: /app
+    command: >
+      sh -c "pip install --no-cache-dir mlflow==2.16.2 &&
+      mlflow server --host 0.0.0.0 --port 5000
+      --backend-store-uri sqlite:////mlflow/mlflow.db
+      --default-artifact-root /mlflow/mlartifacts"
+    ports:
+      - "5000:5000"
+    volumes:
+      - mlflow_data:/mlflow
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:5000/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  train:
+    build:
+      context: .
+      dockerfile: Dockerfile.api
+    container_name: olist-train
+    depends_on:
+      mlflow:
+        condition: service_healthy
+    environment:
+      MLFLOW_TRACKING_URI: http://mlflow:5000
+      ARTIFACTS_DIR: /app/artifacts
+    volumes:
+      - ./data:/app/data
+      - ./artifacts:/app/artifacts
+      - ./reports:/app/reports
+      - mlflow_data:/mlflow
+    command: ["python", "-m", "src.pipelines.training_flow", "--promote"]
+
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile.api
+    container_name: olist-api
+    depends_on:
+      mlflow:
+        condition: service_healthy
+      train:
+        condition: service_completed_successfully
+    environment:
+      MLFLOW_TRACKING_URI: http://mlflow:5000
+      SQLITE_DB_PATH: /app/predictions_db/predictions.db
+      LOCAL_BUNDLE_PATH: /app/artifacts/champion_bundle.joblib
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./artifacts:/app/artifacts
+      - predictions_db:/app/predictions_db
+      - mlflow_data:/mlflow
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  ui:
+    build:
+      context: .
+      dockerfile: Dockerfile.ui
+    container_name: olist-ui
+    depends_on:
+      api:
+        condition: service_healthy
+    environment:
+      API_BASE_URL: http://api:8000
+      REPORTS_DIR: /app/reports
+    ports:
+      - "8501:8501"
+    volumes:
+      - ./reports:/app/reports
+
+  monitor:
+    build:
+      context: .
+      dockerfile: Dockerfile.api
+    container_name: olist-monitor
+    profiles: ["jobs"]
+    depends_on:
+      api:
+        condition: service_healthy
+    environment:
+      SQLITE_DB_PATH: /app/predictions_db/predictions.db
+      ARTIFACTS_DIR: /app/artifacts
+      REPORTS_DIR: /app/reports
+    volumes:
+      - ./data:/app/data
+      - ./artifacts:/app/artifacts
+      - ./reports:/app/reports
+      - predictions_db:/app/predictions_db
+    command: ["python", "-m", "src.monitoring.drift"]
+
+volumes:
+  mlflow_data:
+  predictions_db:

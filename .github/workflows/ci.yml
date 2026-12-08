@@ -1,0 +1,81 @@
+name: CI and Release
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  release:
+    types: [published]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Lint with ruff
+        run: ruff check src tests
+
+      - name: Run pytest suite (data, train/serve parity, API, replay, rollback)
+        run: pytest -v
+
+  docker-smoke-test:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11 to bootstrap sample bundle
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+
+      - name: Train sample model bundle
+        run: |
+          pip install -r requirements.txt
+          python -m src.pipelines.training_flow --no-mlflow --force
+
+      - name: Build API Docker image tagged with Git SHA
+        run: |
+          docker build -f Dockerfile.api -t delivery-api:${{ github.sha }} .
+
+      - name: Smoke test /health and /v1/predict from built container
+        run: |
+          docker run -d --name api-smoke -p 8000:8000 \
+            -v ${{ github.workspace }}/artifacts:/app/artifacts \
+            delivery-api:${{ github.sha }}
+          sleep 5
+          curl -fsS http://localhost:8000/health
+          curl -fsS -X POST http://localhost:8000/v1/predict \
+            -H "Content-Type: application/json" \
+            -d '{
+              "order_id": "ci_smoke_order_1",
+              "order_purchase_timestamp": "2018-02-10T22:00:00",
+              "order_estimated_delivery_date": "2018-02-20T00:00:00",
+              "customer_state": "RJ",
+              "customer_zip_code_prefix": "20040",
+              "items": [{
+                "seller_id": "seller_sp_01",
+                "seller_state": "SP",
+                "seller_zip_code_prefix": "01310",
+                "price": 120.0,
+                "freight_value": 25.5,
+                "product_weight_g": 800.0
+              }]
+            }'
+          docker rm -f api-smoke

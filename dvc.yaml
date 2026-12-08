@@ -1,0 +1,29 @@
+stages:
+  prepare_sample_if_needed:
+    cmd: python -m src.data.sample_generator
+    deps:
+      - src/data/sample_generator.py
+    outs:
+      - data/sample/olist_orders_dataset.csv
+      - data/sample/olist_order_items_dataset.csv
+      - data/sample/olist_customers_dataset.csv
+      - data/sample/olist_sellers_dataset.csv
+      - data/sample/olist_products_dataset.csv
+      - data/sample/olist_geolocation_dataset.csv
+
+  train_and_register:
+    cmd: python -m src.pipelines.training_flow --force
+    deps:
+      - src/data/olist_prep.py
+      - src/features.py
+      - src/models/baselines.py
+      - src/models/train.py
+      - src/pipelines/training_flow.py
+    outs:
+      - data/processed/order_features.parquet
+      - data/processed/order_outcomes.parquet
+      - data/processed/geo_lookup.json
+      - artifacts/champion_bundle.joblib
+    metrics:
+      - artifacts/training_summary.json:
+          cache: false
