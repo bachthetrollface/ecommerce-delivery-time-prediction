@@ -1,4 +1,4 @@
-# ecommerce-delivery-time-prediction
+# Ecommerce-delivery-time-prediction
 
 Khi khách vừa đặt hàng, dịch vụ ước tính ngày khách nhận được hàng và đánh dấu đơn có nguy cơ giao sau ngày hẹn. Nhân viên vận hành dùng danh sách cảnh báo để ưu tiên kiểm tra đơn. Mục tiêu thực hành là truy được một dự đoán về dữ liệu và lần huấn luyện đã tạo ra nó, đối chiếu với kết quả giao thực tế, rồi quyết định có thay mô hình hay không.
 
