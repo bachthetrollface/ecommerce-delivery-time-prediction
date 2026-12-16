@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 from datetime import datetime, time
 from pathlib import Path
@@ -152,14 +153,62 @@ with tab_monitor:
             resp.raise_for_status()
             rows = resp.json().get("weekly_metrics", [])
             if rows:
-                st.dataframe(pd.DataFrame(rows), use_container_width=True)
+                st.dataframe(pd.DataFrame(rows), width="stretch")
             else:
                 st.info("Chưa có dữ liệu dự đoán trong SQLite.")
         except Exception as exc:
             st.error(f"Lỗi tải chỉ số: {exc}")
 
+    drift_summary_path = REPORTS_DIR / "drift_summary.json"
     drift_html = REPORTS_DIR / "evidently_drift_report.html"
-    if drift_html.exists():
+
+    summary_data = None
+    if drift_summary_path.exists():
+        try:
+            summary_data = json.loads(drift_summary_path.read_text(encoding="utf-8"))
+        except Exception:
+            summary_data = None
+
+    drift_info = (summary_data or {}).get("drift") or {}
+    column_details = drift_info.get("column_details")
+
+    if summary_data and drift_info.get("engine") == "scipy-fallback" and isinstance(column_details, dict):
         st.divider()
-        st.markdown(f"**Báo cáo Evidently Drift mới nhất:** `{drift_html}`")
-        st.components.v1.html(drift_html.read_text(encoding="utf-8"), height=650, scrolling=True)
+        st.subheader("Data & Prediction Drift Report")
+        if drift_html.exists():
+            st.caption(f"Nguồn báo cáo: `{drift_html}`")
+
+        m1, m2, m3, m4 = st.columns(4)
+        m1.metric("Reference rows", summary_data.get("reference_samples", 0))
+        m2.metric("Current rows", summary_data.get("current_samples", 0))
+        m3.metric(
+            "Drifted columns",
+            f"{drift_info.get('number_of_drifted_columns', 0)} / {len(column_details)}",
+        )
+        m4.metric("Dataset Drift", "True" if drift_info.get("dataset_drift") else "False")
+
+        drift_rows = [
+            {
+                "Column": col,
+                "Test": info.get("test", ""),
+                "Statistic": f"{float(info['stat']):.4f}" if info.get("stat") is not None else "—",
+                "p-value": f"{float(info['p_value']):.6f}" if "p_value" in info else "—",
+                "Status": "DRIFT" if info.get("drifted") else "OK",
+            }
+            for col, info in column_details.items()
+        ]
+        st.dataframe(pd.DataFrame(drift_rows), width="stretch", hide_index=True)
+
+        reason = summary_data.get("reason")
+        if reason:
+            if summary_data.get("retrain_recommended") or summary_data.get("geo_pipeline_alert"):
+                st.warning(reason)
+            else:
+                st.info(reason)
+    elif drift_html.exists():
+        st.divider()
+        st.subheader("Data & Prediction Drift Report")
+        st.caption(f"Nguồn báo cáo: `{drift_html}`")
+        html_text = drift_html.read_text(encoding="utf-8")
+        frame_height = 420 if 'data-report-kind="fallback"' in html_text else 650
+        st.components.v1.html(html_text, height=frame_height, scrolling=True)
