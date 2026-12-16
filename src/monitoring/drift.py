@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import html
 import json
 from datetime import datetime, timezone
 from pathlib import Path
@@ -21,6 +22,184 @@ MONITORED_COLUMNS: List[str] = [
     "eta_days",
     "late_probability",
 ]
+
+
+def _build_fallback_drift_html(
+    ref_count: int,
+    cur_count: int,
+    details: Dict[str, Dict[str, Any]],
+    drifted_count: int,
+    dataset_drift: bool,
+) -> str:
+    """Render a light-themed HTML drift report matching the Streamlit UI style."""
+    row_parts: List[str] = []
+    for col, info in details.items():
+        p_val_str = f"{info['p_value']:.6f}" if "p_value" in info else "&mdash;"
+        badge_cls = "badge-drift" if info["drifted"] else "badge-ok"
+        status_text = "DRIFT" if info["drifted"] else "OK"
+        row_parts.append(
+            "<tr>"
+            f"<td><code>{html.escape(str(col))}</code></td>"
+            f"<td>{html.escape(str(info['test']))}</td>"
+            f'<td class="num">{info["stat"]:.4f}</td>'
+            f'<td class="num">{p_val_str}</td>'
+            f'<td><span class="badge {badge_cls}">{status_text}</span></td>'
+            "</tr>"
+        )
+    rows_html = "".join(row_parts)
+    drift_badge_cls = "badge-drift" if dataset_drift else "badge-ok"
+    return f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Data &amp; Prediction Drift Report</title>
+<style>
+  :root {{
+    color-scheme: light;
+    --bg: #ffffff;
+    --surface: #f8f9fb;
+    --header-bg: #f0f2f6;
+    --border: #e6eaf1;
+    --text: #31333f;
+    --muted: #555867;
+    --drift-bg: #fef2f2;
+    --drift-text: #b91c1c;
+    --drift-border: #fecaca;
+    --ok-bg: #ecfdf5;
+    --ok-text: #047857;
+    --ok-border: #a7f3d0;
+  }}
+  * {{ box-sizing: border-box; }}
+  body {{
+    margin: 0;
+    padding: 4px 2px 16px 2px;
+    background: var(--bg);
+    color: var(--text);
+    font-family: "Source Sans Pro", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    font-size: 14px;
+    line-height: 1.5;
+  }}
+  h2 {{
+    margin: 0 0 14px 0;
+    font-size: 1.5rem;
+    font-weight: 600;
+    color: var(--text);
+    letter-spacing: -0.01em;
+  }}
+  .metrics-grid {{
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 12px;
+    margin-bottom: 16px;
+  }}
+  @media (max-width: 640px) {{
+    .metrics-grid {{ grid-template-columns: repeat(2, minmax(0, 1fr)); }}
+  }}
+  .metric-card {{
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 12px 14px;
+  }}
+  .metric-label {{
+    font-size: 0.8125rem;
+    color: var(--muted);
+    margin-bottom: 4px;
+  }}
+  .metric-value {{
+    font-size: 1.5rem;
+    font-weight: 600;
+    color: var(--text);
+    line-height: 1.2;
+  }}
+  .table-wrap {{
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    overflow: hidden;
+    background: var(--bg);
+  }}
+  table {{
+    width: 100%;
+    border-collapse: collapse;
+    text-align: left;
+  }}
+  th {{
+    background: var(--header-bg);
+    color: var(--muted);
+    font-size: 0.8125rem;
+    font-weight: 600;
+    padding: 10px 14px;
+    border-bottom: 1px solid var(--border);
+  }}
+  td {{
+    padding: 10px 14px;
+    color: var(--text);
+    border-bottom: 1px solid #eef1f6;
+    vertical-align: middle;
+  }}
+  tr:last-child td {{ border-bottom: none; }}
+  tbody tr:hover td {{ background: var(--surface); }}
+  td.num {{ font-variant-numeric: tabular-nums; }}
+  code {{
+    font-family: "Source Code Pro", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-size: 0.85em;
+    background: var(--header-bg);
+    padding: 2px 6px;
+    border-radius: 4px;
+    color: var(--text);
+  }}
+  .badge {{
+    display: inline-block;
+    font-size: 0.75rem;
+    font-weight: 600;
+    padding: 2px 10px;
+    border-radius: 999px;
+    border: 1px solid transparent;
+  }}
+  .badge-drift {{
+    background: var(--drift-bg);
+    color: var(--drift-text);
+    border-color: var(--drift-border);
+  }}
+  .badge-ok {{
+    background: var(--ok-bg);
+    color: var(--ok-text);
+    border-color: var(--ok-border);
+  }}
+</style>
+</head>
+<body data-report-kind="fallback">
+  <h2>Data &amp; Prediction Drift Report</h2>
+  <div class="metrics-grid">
+    <div class="metric-card">
+      <div class="metric-label">Reference rows</div>
+      <div class="metric-value">{ref_count}</div>
+    </div>
+    <div class="metric-card">
+      <div class="metric-label">Current rows</div>
+      <div class="metric-value">{cur_count}</div>
+    </div>
+    <div class="metric-card">
+      <div class="metric-label">Drifted columns</div>
+      <div class="metric-value">{drifted_count} / {len(details)}</div>
+    </div>
+    <div class="metric-card">
+      <div class="metric-label">Dataset Drift</div>
+      <div class="metric-value"><span class="badge {drift_badge_cls}" style="font-size: 0.95rem; padding: 4px 12px;">{dataset_drift}</span></div>
+    </div>
+  </div>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr><th>Column</th><th>Test</th><th>Statistic</th><th>p-value</th><th>Status</th></tr>
+      </thead>
+      <tbody>
+        {rows_html}
+      </tbody>
+    </table>
+  </div>
+</body>
+</html>"""
 
 
 def _run_evidently_report(
@@ -72,20 +251,13 @@ def _run_evidently_report(
 
         share = len(drifted_cols) / max(len(details), 1)
         dataset_drift = share >= 0.5
-        rows_html = "".join(
-            f"<tr><td>{k}</td><td>{v['test']}</td><td>{v['stat']}</td><td>{'DRIFT' if v['drifted'] else 'OK'}</td></tr>"
-            for k, v in details.items()
+        html_content = _build_fallback_drift_html(
+            ref_count=len(ref_df),
+            cur_count=len(cur_df),
+            details=details,
+            drifted_count=len(drifted_cols),
+            dataset_drift=dataset_drift,
         )
-        html_content = f"""<!DOCTYPE html>
-<html><head><meta charset="utf-8"><title>Delivery Drift Report</title></head>
-<body style="font-family: sans-serif; padding: 20px;">
-<h2>Data & Prediction Drift Report</h2>
-<p>Reference rows: {len(ref_df)} | Current rows: {len(cur_df)} | Dataset Drift: <b>{dataset_drift}</b></p>
-<table border="1" cellpadding="6" cellspacing="0">
-<tr><th>Column</th><th>Test</th><th>Statistic</th><th>Status</th></tr>
-{rows_html}
-</table>
-</body></html>"""
         html_path.write_text(html_content, encoding="utf-8")
         return {
             "engine": "scipy-fallback",
